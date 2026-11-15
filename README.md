@@ -222,19 +222,18 @@ The registry is a JSON file: `%APPDATA%\friday\models.json` on Windows, `~/.conf
 
 Measured by the author on one machine: **RTX 3060 12 GB (PCIe 3.0 x16), Ryzen 5 5600X, 16 GB DDR4, Windows 11**, model **Qwen2.5-32B-Instruct Q2_K** (64 layers), the golden-test prompt (~50 tokens prompt, 32 generated, greedy), full VRAM, `--ctx 2048`. Median of 3 runs; desktop applications were open. A controlled benchmark tool (N repeats, median/p95, GPU clocks, free RAM) is planned (roadmap R5).
 
-Measured 2026-11-09 with `friday-bench` and `tools/bench/llama_cpp_bench.py` (quiet machine, same prompt tokens, greedy, 512-token prompt + 128 generated, median of 5 runs; llama.cpp at its fastest `-ngl` for the model):
+Measured 2026-11-15 with `friday-bench` and `tools/bench/llama_cpp_bench.py` (same session, same prompt tokens, greedy, 512-token prompt + 128 generated, median of 5 runs; llama.cpp at its fastest `-ngl` for the model; conditions in [docs/BENCHMARKS.md](docs/BENCHMARKS.md#follow-up-2026-11-15-two-pass-prefill-gemm)):
 
-| Model | FRIDAY decode | llama.cpp b12189 decode | FRIDAY / llama.cpp |
-| :--- | ---: | ---: | ---: |
-| Meta-Llama-3.1-8B-Instruct Q4_K_M (all on GPU) | 50.0 tok/s | 55.4 tok/s | 90% |
-| Qwen3-8B Q4_K_M (all on GPU) | 47.4 tok/s | 53.2 tok/s | 89% |
-| Qwen2.5-32B-Instruct Q2_K (GPU + CPU) | 10.7 tok/s (58/64 on GPU) | 11.7 tok/s (`-ngl 58`) | 92% |
+| Model | FRIDAY decode | llama.cpp b12189 decode | FRIDAY prefill | llama.cpp prefill |
+| :--- | ---: | ---: | ---: | ---: |
+| Meta-Llama-3.1-8B-Instruct Q4_K_M (all on GPU) | 52.2 tok/s | 56.0 tok/s | 1248 tok/s | 1947 tok/s |
+| Qwen3-8B Q4_K_M (all on GPU) | 51.5 tok/s | 54.7 tok/s | 1209 tok/s | 1861 tok/s |
+| Qwen2.5-32B-Instruct Q2_K (GPU + CPU) | 10.2 tok/s (56/64 on GPU) | 13.9 tok/s (`-ngl 60`) | 294 tok/s | 350 tok/s (`-ngl 58`) |
 
-**llama.cpp is currently faster on this machine.** Earlier README figures that showed FRIDAY ahead on the 32B model compared against llama.cpp at `-ngl 50`, which is well below its best setting here (`-ngl` 50: 8.3, 56: 11.0, 58: 11.7, 60: 10.2 tok/s); they were wrong and are withdrawn. FRIDAY's 32B results also vary more between runs (9.2-12.2 tok/s in interleaved runs, llama.cpp 13.2 stable, short context). Prefill is far behind: FRIDAY ~50 tok/s (8B) and ~11 tok/s (32B), one token at a time; llama.cpp ~1800-1950 and ~300 tok/s (batched). Raw results: [docs/bench/2026-11-09-rtx3060](docs/bench/2026-11-09-rtx3060).
+**llama.cpp is currently faster on this machine**: FRIDAY decode is 93-94% of llama.cpp on the 8B models and 73% on the 32B model (FRIDAY keeps fewer of its layers on the GPU to leave room for the batched prefill), and prefill is 64-65% and 84%. Earlier README figures that showed FRIDAY ahead on the 32B model compared against llama.cpp at `-ngl 50`, which is well below its best setting here; they were wrong and are withdrawn. Raw results: [docs/bench/2026-11-15-rtx3060](docs/bench/2026-11-15-rtx3060) (earlier: [2026-11-09](docs/bench/2026-11-09-rtx3060)).
 
-Method, tools (`friday-bench`, llama.cpp comparison script) and estimates for other hardware: [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Prefill: FRIDAY ~10 tok/s on the 32B model (token by token), llama.cpp ~70 tok/s.
+Method, tools (`friday-bench`, llama.cpp comparison script) and estimates for other hardware: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-- Prefill in FRIDAY is still token by token (batched prefill with tensor-core GEMM is on the roadmap), so llama.cpp is far ahead there.
 - Outputs are checked against llama.cpp on every change: 32/32 identical greedy tokens, max top-1 log-prob difference 0.27 (`ctest -L model`).
 
 ---

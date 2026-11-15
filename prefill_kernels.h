@@ -27,6 +27,10 @@ bool gemmQ8Supported(friday_hpc::Q8Kind kind, int K);
 void gemmQ8(friday_hpc::Q8Kind kind, const void* W, const int8_t* xq, const float* xd, int T, int K, int N, half* Y,
             int ldy, cudaStream_t s, const float* bias = nullptr, const half* res = nullptr);
 
+// gemmQ8 keeps a dequantization scratch (up to ~64 MiB plus the activation sums)
+// between calls; prefill frees it at the end with releaseScratch().
+void releaseScratch();
+
 }  // namespace friday_prefill
 
 #endif  // FRIDAY_PREFILL_KERNELS_H

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <vector>
@@ -36,12 +37,11 @@ static std::vector<uint8_t> randomWeights(const Layout& L, int N, int K, std::mt
     return w;
 }
 
-// --bench: time model-sized GEMMs (T=512) and report the effective rate.
+// --bench [T]: time model-sized GEMMs (T tokens, default 512) and report the effective rate.
 struct BenchCase { int li, K, N; const char* what; };
-static int bench(const std::vector<Layout>& layouts) {
+static int bench(const std::vector<Layout>& layouts, int T) {
     const std::vector<BenchCase> cases = {{2, 4096, 14336, "8B ffn_gate"}, {4, 14336, 4096, "8B ffn_down"},
                                           {0, 5120, 27648, "32B ffn_gate"}, {1, 27648, 5120, "32B ffn_down"}};
-    const int T = 512;
     std::mt19937 rng(1);
     for (const auto& c : cases) {
         const Layout& L = layouts[c.li];
@@ -82,9 +82,11 @@ int main(int argc, char** argv) {
         {Q8Kind::Q4_K, "q4_k", 256, 144, {0, 2}},   {Q8Kind::Q5_K, "q5_k", 256, 176, {0, 2}},
         {Q8Kind::Q6_K, "q6_k", 256, 210, {208}},    {Q8Kind::Q8_0, "q8_0", 32, 34, {0}},
     };
-    if (argc > 1 && std::strcmp(argv[1], "--bench") == 0) return bench(layouts);
+    if (argc > 1 && std::strcmp(argv[1], "--bench") == 0) return bench(layouts, argc > 2 ? std::atoi(argv[2]) : 512);
     struct Shape { int T, K, N; bool epi; };
-    const std::vector<Shape> shapes = {{1, 512, 64, false}, {37, 1024, 200, false}, {130, 768, 96, true}};
+    const std::vector<Shape> shapes = {{1, 512, 64, false}, {37, 1024, 200, false}, {130, 768, 96, true},
+                                       // two-pass GEMM sizes (T >= 288); N, T not multiples of 4
+                                       {300, 512, 130, false}, {521, 768, 258, true}};
     std::mt19937 rng(20261110);
     std::normal_distribution<float> nd(0.0f, 1.0f);
 

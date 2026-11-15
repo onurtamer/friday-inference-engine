@@ -1,0 +1,88 @@
+{
+  "tool": "llama_cpp_bench.py",
+  "server_cmd": [
+    "C:/Users/bruhi/tools/llama.cpp/b12189/bin/llama-server.exe",
+    "-m",
+    "C:/Users/bruhi/.gemini/antigravity/scratch/friday_engine_poc/Qwen2.5-32B-Instruct-Q2_K.gguf",
+    "-ngl",
+    "56",
+    "-c",
+    "704",
+    "-np",
+    "1",
+    "--load-mode",
+    "none",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "8089"
+  ],
+  "build": "b12189-80d2c0c2c",
+  "model": "C:/Users/bruhi/.gemini/antigravity/scratch/friday_engine_poc/Qwen2.5-32B-Instruct-Q2_K.gguf",
+  "prompt_tokens": 512,
+  "gen_tokens": 128,
+  "runs": [
+    {
+      "run": 0,
+      "prefill_tok_s": 341.87258035007216,
+      "decode_tok_s": 11.601929574460407,
+      "decode_ms_per_token": 86.19255905511811,
+      "gpu_before": {
+        "sm_mhz": 1860.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 68.0,
+        "power_w": 110.31
+      },
+      "gpu_after": {
+        "sm_mhz": 1792.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 69.0,
+        "power_w": 111.82
+      }
+    },
+    {
+      "run": 1,
+      "prefill_tok_s": 341.9333123186819,
+      "decode_tok_s": 11.574697492546852,
+      "decode_ms_per_token": 86.39534645669292,
+      "gpu_before": {
+        "sm_mhz": 1792.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 69.0,
+        "power_w": 111.82
+      },
+      "gpu_after": {
+        "sm_mhz": 1860.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 66.0,
+        "power_w": 85.43
+      }
+    },
+    {
+      "run": 2,
+      "prefill_tok_s": 341.86002567956365,
+      "decode_tok_s": 11.610828789187119,
+      "decode_ms_per_token": 86.12649606299213,
+      "gpu_before": {
+        "sm_mhz": 1860.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 66.0,
+        "power_w": 85.43
+      },
+      "gpu_after": {
+        "sm_mhz": 1777.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 69.0,
+        "power_w": 111.58
+      }
+    }
+  ],
+  "summary": {
+    "decode_tok_s_median": 11.601929574460407,
+    "decode_tok_s_min": 11.574697492546852,
+    "decode_tok_s_max": 11.610828789187119,
+    "prefill_tok_s_median": 341.87258035007216,
+    "output_identical_across_runs": true
+  },
+  "friday_bench_file": "bench1115/q32_friday.json"
+}

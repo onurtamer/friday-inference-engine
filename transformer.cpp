@@ -1416,6 +1416,7 @@ void Transformer::prefill(const int* tokens, int n, int pos0, half* d_x_last, ha
     CUDA_CHECK(cudaStreamSynchronize(s));
     pfReport(n);
     freePrefillScratch(ps);
+    friday_prefill::releaseScratch();
 }
 
 // Ana Forward Pass: V27 Ping-Pong Double Buffering mimarisi

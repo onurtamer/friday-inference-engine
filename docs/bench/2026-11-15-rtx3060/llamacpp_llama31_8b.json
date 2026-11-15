@@ -1,0 +1,124 @@
+{
+  "tool": "llama_cpp_bench.py",
+  "server_cmd": [
+    "C:/Users/bruhi/tools/llama.cpp/b12189/bin/llama-server.exe",
+    "-m",
+    "C:/Users/bruhi/models/llama-3.1-8b-instruct/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+    "-ngl",
+    "99",
+    "-c",
+    "704",
+    "-np",
+    "1",
+    "--load-mode",
+    "none",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "8089"
+  ],
+  "build": "b12189-80d2c0c2c",
+  "model": "C:/Users/bruhi/models/llama-3.1-8b-instruct/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+  "prompt_tokens": 512,
+  "gen_tokens": 128,
+  "runs": [
+    {
+      "run": 0,
+      "prefill_tok_s": 2021.007424833918,
+      "decode_tok_s": 55.439075293685235,
+      "decode_ms_per_token": 18.037818897637795,
+      "gpu_before": {
+        "sm_mhz": 1792.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 69.0,
+        "power_w": 169.21
+      },
+      "gpu_after": {
+        "sm_mhz": 1800.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 70.0,
+        "power_w": 169.19
+      }
+    },
+    {
+      "run": 1,
+      "prefill_tok_s": 1946.9605360225726,
+      "decode_tok_s": 57.29640377091545,
+      "decode_ms_per_token": 17.453102362204724,
+      "gpu_before": {
+        "sm_mhz": 1852.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 70.0,
+        "power_w": 166.08
+      },
+      "gpu_after": {
+        "sm_mhz": 1852.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 71.0,
+        "power_w": 169.14
+      }
+    },
+    {
+      "run": 2,
+      "prefill_tok_s": 1910.511920176424,
+      "decode_tok_s": 55.94770343488062,
+      "decode_ms_per_token": 17.87383464566929,
+      "gpu_before": {
+        "sm_mhz": 1852.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 71.0,
+        "power_w": 169.14
+      },
+      "gpu_after": {
+        "sm_mhz": 1852.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 72.0,
+        "power_w": 169.04
+      }
+    },
+    {
+      "run": 3,
+      "prefill_tok_s": 1915.0854120612978,
+      "decode_tok_s": 56.00644912056645,
+      "decode_ms_per_token": 17.855086614173228,
+      "gpu_before": {
+        "sm_mhz": 1852.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 72.0,
+        "power_w": 169.04
+      },
+      "gpu_after": {
+        "sm_mhz": 1830.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 72.0,
+        "power_w": 168.87
+      }
+    },
+    {
+      "run": 4,
+      "prefill_tok_s": 2006.340348993499,
+      "decode_tok_s": 54.42771613588929,
+      "decode_ms_per_token": 18.37299212598425,
+      "gpu_before": {
+        "sm_mhz": 1830.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 72.0,
+        "power_w": 168.87
+      },
+      "gpu_after": {
+        "sm_mhz": 1845.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 73.0,
+        "power_w": 168.8
+      }
+    }
+  ],
+  "summary": {
+    "decode_tok_s_median": 55.94770343488062,
+    "decode_tok_s_min": 54.42771613588929,
+    "decode_tok_s_max": 57.29640377091545,
+    "prefill_tok_s_median": 1946.9605360225726,
+    "output_identical_across_runs": true
+  },
+  "friday_bench_file": "bench1115/llama_friday.json"
+}

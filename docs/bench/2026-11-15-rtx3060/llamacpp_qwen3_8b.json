@@ -1,0 +1,124 @@
+{
+  "tool": "llama_cpp_bench.py",
+  "server_cmd": [
+    "C:/Users/bruhi/tools/llama.cpp/b12189/bin/llama-server.exe",
+    "-m",
+    "C:/Users/bruhi/models/qwen3-8b/Qwen3-8B-Q4_K_M.gguf",
+    "-ngl",
+    "99",
+    "-c",
+    "704",
+    "-np",
+    "1",
+    "--load-mode",
+    "none",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "8089"
+  ],
+  "build": "b12189-80d2c0c2c",
+  "model": "C:/Users/bruhi/models/qwen3-8b/Qwen3-8B-Q4_K_M.gguf",
+  "prompt_tokens": 512,
+  "gen_tokens": 128,
+  "runs": [
+    {
+      "run": 0,
+      "prefill_tok_s": 1860.6273802947933,
+      "decode_tok_s": 54.003303131171045,
+      "decode_ms_per_token": 18.517385826771655,
+      "gpu_before": {
+        "sm_mhz": 1845.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 74.0,
+        "power_w": 168.98
+      },
+      "gpu_after": {
+        "sm_mhz": 1837.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 75.0,
+        "power_w": 169.13
+      }
+    },
+    {
+      "run": 1,
+      "prefill_tok_s": 1882.615953699414,
+      "decode_tok_s": 56.367959386663344,
+      "decode_ms_per_token": 17.740574803149606,
+      "gpu_before": {
+        "sm_mhz": 1837.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 75.0,
+        "power_w": 169.13
+      },
+      "gpu_after": {
+        "sm_mhz": 1815.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 76.0,
+        "power_w": 169.56
+      }
+    },
+    {
+      "run": 2,
+      "prefill_tok_s": 1805.8181202562002,
+      "decode_tok_s": 55.29463550603517,
+      "decode_ms_per_token": 18.084937007874014,
+      "gpu_before": {
+        "sm_mhz": 1815.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 76.0,
+        "power_w": 169.56
+      },
+      "gpu_after": {
+        "sm_mhz": 1792.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 76.0,
+        "power_w": 169.72
+      }
+    },
+    {
+      "run": 3,
+      "prefill_tok_s": 1915.178538030508,
+      "decode_tok_s": 54.36797443763394,
+      "decode_ms_per_token": 18.393181102362206,
+      "gpu_before": {
+        "sm_mhz": 1792.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 76.0,
+        "power_w": 169.72
+      },
+      "gpu_after": {
+        "sm_mhz": 1822.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 76.0,
+        "power_w": 169.51
+      }
+    },
+    {
+      "run": 4,
+      "prefill_tok_s": 1816.0600718620647,
+      "decode_tok_s": 54.69027219391534,
+      "decode_ms_per_token": 18.284787401574803,
+      "gpu_before": {
+        "sm_mhz": 1822.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 76.0,
+        "power_w": 169.51
+      },
+      "gpu_after": {
+        "sm_mhz": 1800.0,
+        "mem_mhz": 7301.0,
+        "temp_c": 77.0,
+        "power_w": 169.62
+      }
+    }
+  ],
+  "summary": {
+    "decode_tok_s_median": 54.69027219391534,
+    "decode_tok_s_min": 54.003303131171045,
+    "decode_tok_s_max": 56.367959386663344,
+    "prefill_tok_s_median": 1860.6273802947933,
+    "output_identical_across_runs": true
+  },
+  "friday_bench_file": "bench1115/qwen3_friday.json"
+}

@@ -56,7 +56,7 @@ were identical across runs.
   the same session 51.9 vs 55.6); one step per token it was 51. Qwen2.5-32B
   (56/8 split, CPU layers streamed through the GPU for the prefill): 197 tok/s
   vs 18 one step per token (llama.cpp not re-measured in this session; 325 at
-  `-ngl 58` on 2026-11-09).
+  `-ngl 58` on 2026-11-09). Current numbers: [2026-11-15](#follow-up-2026-11-15-two-pass-prefill-gemm).
 
 ## Measured results
 
@@ -108,6 +108,41 @@ model is split, which are allocated only while a batched prefill runs. On this
 model the default split moves from 58/6 to 56/8: CPU phase ~35 -> ~49 ms, but
 6 of 6 runs stable at ~9.8 tok/s (golden harness) instead of 6.3-10.5.
 `FRIDAY_PREFILL_STAGE=0` restores the old split.
+
+### Follow-up 2026-11-15: two-pass prefill GEMM
+
+From 288 prompt tokens the prefill GEMM first dequantizes a chunk of weight rows
+to int8 (with per-32 scales) into a scratch buffer of up to 64 MiB, then runs a
+plain int8 tensor-core GEMM on it; below that, and for Q2_K weights, the
+one-pass kernel (dequantization inside the GEMM tile) is used. Both give
+bit-identical results. `FRIDAY_GEMM=fused` forces the one-pass kernel.
+
+Same session, llama.cpp b12189, driver 610.88, prompt 512 tokens, 128 generated
+(32 for the 32B one-pass row), 1 warmup + 5 runs (3 for the one-pass rows and the
+llama.cpp `-ngl` sweep). FRIDAY at beb4649 plus this change. Background CPU load
+before runs 1.5-14% (four runs above 10%); Firefox and Discord were open (a few %
+of the GPU). Raw JSON: `docs/bench/2026-11-15-rtx3060/`.
+
+| Model | FRIDAY prefill tok/s (two-pass / one-pass) | llama.cpp prefill | FRIDAY decode | llama.cpp decode |
+| :--- | ---: | ---: | ---: | ---: |
+| Llama 3.1 8B Q4_K_M | 1248 / 1080 | 1947 | 52.2 | 56.0 |
+| Qwen3 8B Q4_K_M | 1209 / 997 | 1861 | 51.5 | 54.7 |
+| Qwen2.5-32B Q2_K (FRIDAY 56/8 split, int8 KV) | 294 / 274 | 350 (`-ngl 58`) | 10.19 | 13.94 (`-ngl 60`) |
+
+llama.cpp `-ngl` sweep on Qwen2.5-32B (prefill / decode tok/s): 56: 342 / 11.60,
+58: 350 / 12.90, **60: 344 / 13.94**, 62: 95 / 11.98, 64: 95 / 12.17. The best
+setting moved from 58 (2026-11-09) to 60.
+
+FRIDAY prefill is 64-65% of llama.cpp on the 8B models and 84% on the 32B
+split; decode is 93-95% on the 8B models and 73% on the 32B, whose default split
+(56/8, room kept for the prefill staging buffers) leaves more layers on the CPU
+than llama.cpp's best setting.
+
+The scratch only grows into free VRAM; otherwise the one-pass kernel runs. With
+another process holding VRAM after the model was loaded (Qwen2.5-32B, so that the
+scratch did or did not fit), prefill was never slower than the one-pass kernel:
+two-pass 292 vs one-pass 275 tok/s when it fit, equal when it did not. A margin
+of 256 MiB of free VRAM was tried first and only lost that 6%.
 
 ## Estimates
 
