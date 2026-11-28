@@ -7,12 +7,12 @@
 [![C++17](https://img.shields.io/badge/C++-17-00599C.svg?style=for-the-badge&logo=c%2B%2B)](https://en.wikipedia.org/wiki/C%2B%2B17)
 [![CUDA](https://img.shields.io/badge/CUDA-12.x-76B900.svg?style=for-the-badge&logo=nvidia)](https://developer.nvidia.com/cuda-toolkit)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20Native-0078D6.svg?style=for-the-badge&logo=windows)](https://microsoft.com)
-[![Model](https://img.shields.io/badge/Model-Qwen2.5--14B-8A2BE2.svg?style=for-the-badge)](https://huggingface.co/Qwen/Qwen2.5-14B-Instruct)
+[![Models](https://img.shields.io/badge/Models-Qwen2.5--32B%20%7C%20Llama%203.1%208B%20%7C%20Qwen3%208B-8A2BE2.svg?style=for-the-badge)](#step-2-download-a-model)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg?style=for-the-badge)](LICENSE)
 [![Status](https://img.shields.io/badge/Status-Experimental-orange.svg?style=for-the-badge)](docs/ROADMAP.md)
 
 <p align="center">
-  <b>Run 14-billion-parameter LLMs locally on a consumer GPU within a 6 GB VRAM budget.</b><br>
+  <b>Run Qwen2.5-32B, Llama 3.1 8B and Qwen3 8B locally on a 12 GB consumer GPU, with the layers that do not fit computed on the CPU.</b><br>
   No PyTorch. No ONNX Runtime. No llama.cpp. No vLLM. Plain C++17 and CUDA (plus the header-only nlohmann/json).
 </p>
 
@@ -26,9 +26,9 @@
 
 > **Project status:** experimental. The v1 plan (CUDA + ARM64 CPU backends, GGUF loading, chat, persistent memory, OpenAI-compatible API) is in [docs/ROADMAP.md](docs/ROADMAP.md); decisions are recorded in [docs/decisions/](docs/decisions/).
 
-Modern cloud and edge LLM deployments are heavily constrained by high memory demands and runtime overhead. Running a **14-Billion parameter** model (like `Qwen2.5-14B-Instruct`) typically requires 10 GB – 16 GB of dedicated GPU VRAM. 
+Modern cloud and edge LLM deployments are heavily constrained by high memory demands and runtime overhead. The tested **32-billion-parameter** model (`Qwen2.5-32B-Instruct` Q2_K) is a 12.3 GB file, more than a 12 GB GPU can hold next to its KV cache.
 
-FRIDAY Engine splits a model between the GPU and the CPU (**Elastic Tiered Memory**): as many transformer layers as fit are kept in VRAM and computed with custom CUDA kernels; the remaining layers stay in host RAM and are computed on the CPU with SIMD kernels, so no weights cross PCIe during generation. On an RTX 3060 12 GB + Ryzen 5 5600X it decodes Qwen2.5-32B-Instruct Q2_K at ~10.7 tok/s and 8B models at ~47-50 tok/s, about 90% of llama.cpp b12189 at its best settings; see [Benchmarks](#-benchmarks).
+FRIDAY Engine splits a model between the GPU and the CPU (**Elastic Tiered Memory**): as many transformer layers as fit are kept in VRAM and computed with custom CUDA kernels; the remaining layers stay in host RAM and are computed on the CPU with SIMD kernels, so no weights cross PCIe during generation. On an RTX 3060 12 GB + Ryzen 5 5600X it decoded Qwen2.5-32B-Instruct Q2_K at 10.2 tok/s and the 8B models at 51.4-52.2 tok/s (2026-11-15): 73% and 93-94% of llama.cpp b12189 at its best settings; see [Benchmarks](#-benchmarks). How decode got there, step by step with measurements: [docs/writeups/decode-rtx3060.md](docs/writeups/decode-rtx3060.md).
 
 ---
 
@@ -66,7 +66,7 @@ flowchart TD
 
 ### 2. ⚡ Native Custom CUDA GEMV Kernels
 FRIDAY does not link against external BLAS or inference libraries. Every operation is hand-written:
-- **K-quant GEMV with int8 activations (`Q2_K`, `Q3_K`, `Q4_K`):** the activation is quantized to int8 in blocks of 32 (as in llama.cpp's mmvq path) and weights are multiplied with `__dp4a`; 80–90% of the RTX 3060's memory bandwidth on the large matrices. `FRIDAY_GEMV_FP32=1` selects the older fp32-activation kernels.
+- **K-quant GEMV with int8 activations (`Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_0`):** the activation is quantized to int8 in blocks of 32 (as in llama.cpp's mmvq path) and weights are multiplied with `__dp4a`; 80–90% of the RTX 3060's memory bandwidth on the large matrices. `FRIDAY_GEMV_FP32=1` selects the older fp32-activation kernels.
 - **CPU K-quant GEMV (AVX2/FMA/F16C):** same int8 activation format, `maddubs`-based dot products, runtime CPU check with a scalar fallback; ~34 GB/s on a Ryzen 5 5600X.
 - **`Q6_K` GEMV Kernel:** warp-per-row, coalesced (LM head).
 - **`Q4_0` / `Q4_1` / `Q8_0` GEMV Kernels:** legacy formats.
@@ -97,31 +97,51 @@ The engine reads `.gguf` files directly: hyper-parameters and the tokenizer come
 
 ```
 friday-inference-engine/
-├── CMakeLists.txt              # Unified CMake build configuration (MSVC + NVCC)
-├── main.cpp                    # Application entry point, CLI parser & streaming loop
-├── transformer.h               # Transformer engine & Elastic Tiered Memory definitions
-├── transformer.cpp             # Forward pass, GQA, SwiGLU, and layer dispatching
-├── io_manager.h                # Asynchronous I/O manager interface
-├── io_manager.cpp              # Sector-aligned asynchronous file operations
-├── memory_manager.h            # Host and Device memory allocator
-├── memory_manager.cpp          # Pinned host memory & device buffer management
-├── kernel_dispatcher.h         # Quantization type dispatcher
-├── kernel_dispatcher.cpp       # Runtime GEMV kernel selector
-├── cuda_math_kernels.h         # CUDA kernel headers (Q4_0, Q4_1, Q6_K, Q8_0)
-├── cuda_math_kernels.cu        # High-performance CUDA GEMV kernels & reductions
-├── int4_kernel.cu              # Dedicated INT4 GEMV & RMSNorm kernels
-├── tokenizer.h                 # BPE Tokenizer interface
-├── tokenizer.cpp               # BPE encoding, ChatML parser, and UTF-8 mapper
-├── friday_types.h              # Platform I/O types and alignment constants
-├── gguf_file.h/.cpp            # Bounds-checked GGUF reader (metadata + tensor table)
+├── CMakeLists.txt              # CMake build (MSVC + NVCC; -DFRIDAY_ENABLE_CUDA=OFF for a CPU-only build)
+├── main.cpp                    # CLI entry point: options, model registry commands, streaming loop
+├── engine.h/.cpp               # friday::Engine, the public API (step, prefill, host logits)
+├── transformer.h/.cpp          # CUDA backend: residency planner, fused GPU layers, CUDA Graph, prefill
+├── model_layout.h/.cpp         # Tensor table and packed per-layer buffers, shared by both backends
 ├── model_config.h/.cpp         # Hyper-parameters from GGUF metadata
+├── gguf_file.h/.cpp            # Bounds-checked GGUF reader (metadata + tensor table)
+├── model_registry.h/.cpp       # Local model registry (models list/add/remove/verify)
+├── sha256.h/.cpp               # Self-contained SHA-256 for the registry
+├── hpc_k_quants.h/.cu          # Int8-activation dp4a GEMV (Q2_K..Q6_K, Q8_0) and its norm/quantize producers
+├── attention_kernels.h/.cu     # Decode attention (GQA split-K, fp16/int8 KV) and causal prefill attention
+├── prefill_kernels.h/.cu       # Batched prefill: int8 tensor-core GEMM (one-pass and two-pass)
+├── cuda_math_kernels.h/.cu     # RMSNorm, RoPE + KV store, residual/bias, legacy Q4_0/Q4_1/Q8_0 GEMV
+├── int4_kernel.cu              # INT4 GEMV kernel
+├── kernel_dispatcher.h/.cpp    # Runtime GEMV kernel selector
+├── cpu_backend.h/.cpp          # CPU backend: CPU-computed layers and the CPU-only engine
+├── cpu_kquants.h/.cpp          # AVX2/FMA/F16C K-quant GEMV (same int8 activations), scalar fallback
+├── cpu_ops.h/.cpp              # CPU norm, RoPE and attention with the GPU's fp16 rounding points
+├── cpu_threadpool.h/.cpp       # Persistent thread pool for the CPU layers
+├── io_manager.h/.cpp           # Model file I/O
+├── memory_manager.h/.cpp       # Pinned host memory & device buffer management
+├── gpu_monitor.h/.cpp          # NVML loaded at run time (clocks, temperature, power, PCIe link)
+├── system_info.h/.cpp          # CPU features, RAM, system CPU load
+├── tokenizer.h/.cpp            # Byte-level BPE tokenizer (qwen2 / llama-bpe pre-tokenizers)
+├── unicode_tables.h            # Generated Unicode tables for the pre-tokenizer
+├── friday_types.h              # Platform I/O types and alignment constants
 ├── converter.py                # Deprecated: GGUF -> 4KB aligned .bin + tensor_map.json
 ├── include/
 │   └── nlohmann/
-│       └── json.hpp            # Header-only JSON library for parameter mapping
+│       └── json.hpp            # Header-only JSON library
+├── tests/
+│   ├── unit/                   # GGUF reader, model registry, tokenizer (CPU only)
+│   ├── kernels/                # GPU and CPU kernels vs. gguf reference, prefill GEMM and attention
+│   ├── model/                  # Golden tests vs. llama.cpp, prefill vs. step, tokenizer ids
+│   └── tokenizer/              # Reference token ids and their generators
+├── tools/
+│   ├── bench/                  # friday-bench, llama.cpp comparison script, decode estimate model
+│   └── *.py                    # GGUF tokenizer export, Unicode table generator
 ├── docs/
 │   ├── ROADMAP.md              # Milestones and version scope
+│   ├── BENCHMARKS.md           # Benchmark method and measured results
+│   ├── bench/                  # Raw benchmark JSON, one directory per session
+│   ├── writeups/               # Performance write-ups
 │   └── decisions/              # Architecture decision records (ADRs)
+├── experimental/               # Prototype runtime, cognition and tests; not built (see its README)
 ├── .gitignore                  # Strict ignore rules for large weights and build artifacts
 ├── LICENSE                     # Apache License 2.0
 └── README.md                   # Technical documentation
@@ -203,8 +223,9 @@ Tests labelled `known-failing` document open defects and are expected to fail un
 | `--kv` | `auto` / `f16` / `q8` | GPU KV cache format. `q8` (int8 + fp16 scale per 32 values) halves its VRAM, which can fit more layers on the GPU, and changes numerics slightly. `auto` uses `f16` when the whole model fits on the GPU with it, otherwise `q8` if that fits more layers. `FRIDAY_KV` sets the same. | `auto` |
 | `--info` | | Capability report, then exit. | |
 
-A/B switches for development (environment variables): `FRIDAY_FUSED=0` (unfused GPU layer kernels), `FRIDAY_GRAPH=0` (no CUDA Graph), `FRIDAY_ATTN_SPLIT=0` (single-block attention), `FRIDAY_GEMV_FP32=1` (fp32-activation GEMV), `FRIDAY_OFFLOAD=stream` (stream non-resident layers over PCIe).
 | `<model_path>`| `<string>` | Path to the `.gguf` model file, or the id of a registered model (a converted `.bin` is still accepted, deprecated). | `friday_aligned_int4.bin` |
+
+A/B switches for development (environment variables): `FRIDAY_FUSED=0` (unfused GPU layer kernels), `FRIDAY_GRAPH=0` (no CUDA Graph), `FRIDAY_ATTN_SPLIT=0` (single-block attention), `FRIDAY_GEMV_FP32=1` (fp32-activation GEMV), `FRIDAY_OFFLOAD=stream` (stream non-resident layers over PCIe).
 
 ### Model registry
 ```bash
@@ -220,21 +241,21 @@ The registry is a JSON file: `%APPDATA%\friday\models.json` on Windows, `~/.conf
 
 ## 📊 Benchmarks
 
-Measured by the author on one machine: **RTX 3060 12 GB (PCIe 3.0 x16), Ryzen 5 5600X, 16 GB DDR4, Windows 11**, model **Qwen2.5-32B-Instruct Q2_K** (64 layers), the golden-test prompt (~50 tokens prompt, 32 generated, greedy), full VRAM, `--ctx 2048`. Median of 3 runs; desktop applications were open. A controlled benchmark tool (N repeats, median/p95, GPU clocks, free RAM) is planned (roadmap R5).
+Measured by the author on one machine: **RTX 3060 12 GB (PCIe 3.0 x16), Ryzen 5 5600X, 16 GB DDR4, Windows 11**. How decode was optimized, with the measurements behind each step: [docs/writeups/decode-rtx3060.md](docs/writeups/decode-rtx3060.md).
 
 Measured 2026-11-15 with `friday-bench` and `tools/bench/llama_cpp_bench.py` (same session, same prompt tokens, greedy, 512-token prompt + 128 generated, median of 5 runs; llama.cpp at its fastest `-ngl` for the model; conditions in [docs/BENCHMARKS.md](docs/BENCHMARKS.md#follow-up-2026-11-15-two-pass-prefill-gemm)):
 
 | Model | FRIDAY decode | llama.cpp b12189 decode | FRIDAY prefill | llama.cpp prefill |
 | :--- | ---: | ---: | ---: | ---: |
-| Meta-Llama-3.1-8B-Instruct Q4_K_M (all on GPU) | 52.2 tok/s | 56.0 tok/s | 1248 tok/s | 1947 tok/s |
-| Qwen3-8B Q4_K_M (all on GPU) | 51.5 tok/s | 54.7 tok/s | 1209 tok/s | 1861 tok/s |
+| Meta-Llama-3.1-8B-Instruct Q4_K_M (all on GPU) | 52.2 tok/s | 55.9 tok/s | 1248 tok/s | 1947 tok/s |
+| Qwen3-8B Q4_K_M (all on GPU) | 51.4 tok/s | 54.7 tok/s | 1209 tok/s | 1861 tok/s |
 | Qwen2.5-32B-Instruct Q2_K (GPU + CPU) | 10.2 tok/s (56/64 on GPU) | 13.9 tok/s (`-ngl 60`) | 294 tok/s | 350 tok/s (`-ngl 58`) |
 
 **llama.cpp is currently faster on this machine**: FRIDAY decode is 93-94% of llama.cpp on the 8B models and 73% on the 32B model (FRIDAY keeps fewer of its layers on the GPU to leave room for the batched prefill), and prefill is 64-65% and 84%. Earlier README figures that showed FRIDAY ahead on the 32B model compared against llama.cpp at `-ngl 50`, which is well below its best setting here; they were wrong and are withdrawn. Raw results: [docs/bench/2026-11-15-rtx3060](docs/bench/2026-11-15-rtx3060) (earlier: [2026-11-09](docs/bench/2026-11-09-rtx3060)).
 
 Method, tools (`friday-bench`, llama.cpp comparison script) and estimates for other hardware: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-- Outputs are checked against llama.cpp on every change: 32/32 identical greedy tokens, max top-1 log-prob difference 0.27 (`ctest -L model`).
+- Outputs are checked against llama.cpp on every change: 32/32 identical greedy tokens, top-1 log-prob difference below 0.3 at every step (latest recorded maxima: 0.24 Qwen2.5-32B, 0.050 Llama 3.1 8B, 0.022 Qwen3 8B; `ctest -L model`).
 
 ---
 
@@ -242,7 +263,7 @@ Method, tools (`friday-bench`, llama.cpp comparison script) and estimates for ot
 
 > *"High-performance systems programming is not about adding more abstractions; it is about eliminating unnecessary ones until only compute and memory remain."*
 
-FRIDAY Engine explores how far 14-billion-parameter models can be pushed on modest consumer hardware when framework overhead is removed.
+FRIDAY Engine explores how far 8B and 32B models can be pushed on modest consumer hardware (a 12 GB GPU and a desktop CPU) when framework overhead is removed.
 
 ---
 
