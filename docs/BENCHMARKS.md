@@ -1,6 +1,8 @@
 # Benchmarks
 
 How FRIDAY's speed is measured, how to reproduce it, and what the numbers mean.
+The decode optimizations behind these numbers, step by step with their
+evidence, are described in [the RTX 3060 decode write-up](writeups/decode-rtx3060.md).
 
 ## Tools
 
@@ -125,8 +127,8 @@ of the GPU). Raw JSON: `docs/bench/2026-11-15-rtx3060/`.
 
 | Model | FRIDAY prefill tok/s (two-pass / one-pass) | llama.cpp prefill | FRIDAY decode | llama.cpp decode |
 | :--- | ---: | ---: | ---: | ---: |
-| Llama 3.1 8B Q4_K_M | 1248 / 1080 | 1947 | 52.2 | 56.0 |
-| Qwen3 8B Q4_K_M | 1209 / 997 | 1861 | 51.5 | 54.7 |
+| Llama 3.1 8B Q4_K_M | 1248 / 1080 | 1947 | 52.2 | 55.9 |
+| Qwen3 8B Q4_K_M | 1209 / 997 | 1861 | 51.4 | 54.7 |
 | Qwen2.5-32B Q2_K (FRIDAY 56/8 split, int8 KV) | 294 / 274 | 350 (`-ngl 58`) | 10.19 | 13.94 (`-ngl 60`) |
 
 llama.cpp `-ngl` sweep on Qwen2.5-32B (prefill / decode tok/s): 56: 342 / 11.60,
@@ -134,7 +136,7 @@ llama.cpp `-ngl` sweep on Qwen2.5-32B (prefill / decode tok/s): 56: 342 / 11.60,
 setting moved from 58 (2026-11-09) to 60.
 
 FRIDAY prefill is 64-65% of llama.cpp on the 8B models and 84% on the 32B
-split; decode is 93-95% on the 8B models and 73% on the 32B, whose default split
+split; decode is 93-94% on the 8B models and 73% on the 32B, whose default split
 (56/8, room kept for the prefill staging buffers) leaves more layers on the CPU
 than llama.cpp's best setting.
 
