@@ -1,6 +1,6 @@
 # ADR 0003: v1 product definition
 
-- Status: accepted
+- Status: accepted; items 1-4 amended by ADR 0004 (2026-12-15)
 - Date: 2026-11-07
 - Amends: ADR 0001 (items 1, 5); earlier internal scope notes (product
   definition, "no listening port" rule)

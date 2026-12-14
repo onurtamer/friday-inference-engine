@@ -7,6 +7,17 @@ tracked in git. Decisions that change v1 scope are recorded as ADRs in
 Every milestone ends with: tests passing (also under NDEBUG), measurements
 recorded, docs updated, commit reviewed.
 
+## Priorities (2026-12-15, ADR 0004)
+
+- **v1.0 release gate:** on an RTX PRO 6000 Blackwell (Google Colab), FRIDAY's
+  end-to-end time (prefill + decode, batch 1) beats llama.cpp's best
+  configuration on Qwen3-8B and Llama-3.1-8B Q4_K_M; full conditions in
+  ADR 0004. Speculative decoding moves into v1.0; ARM moves to v2.
+- **Order from here:** speculative decoding (R9) and prefill (R4b) on the
+  RTX 3060 → Linux + sm_120 build and a Colab calibration run → minimal API
+  (R7) and chat templates (R6) → R8 release subset → final Blackwell
+  measurement.
+
 ## Priorities (2026-11-07)
 
 - **P0 — correctness blockers (R1):** token embedding for K-quant types;
@@ -70,9 +81,8 @@ recorded, docs updated, commit reviewed.
         CPU: Llama 3.1 8B (max diff 0.052) and Qwen3 8B (0.020), ~6.9 tok/s.
   - [x] Capability report `FridayEngine --info` (CPU features, RAM, CUDA devices,
         VRAM, PCIe link via NVML loaded at run time).
-  - [ ] Linux build and tests (x86-64, WSL): needs a toolchain in WSL.
-  - [ ] ARM64: NEON kernels, cross-compile, QEMU and real-device tests —
-        deferred to the end of R3 (no ARM device yet; Raspberry Pi as interim).
+  - [ ] Linux build and tests (x86-64): first proven on the Colab VM (ADR 0004).
+  - ARM64 (NEON kernels, cross-compile, QEMU, device tests) moved to v2 (ADR 0004).
 - **R5 — in progress.**
   - [x] `friday-bench`: N runs + warmup, median/min/max decode, p50/p95 token
         latency, background and in-run CPU load, free RAM, GPU clocks / temp /
@@ -137,22 +147,27 @@ recorded, docs updated, commit reviewed.
 | R0 | Repo hygiene & reproducible build | Clean clone builds via CMake; tests run under CTest; LICENSE, honest README; stale scripts moved out; secret/personal-path scan clean |
 | R1 | Correctness foundation | Per-model golden tests; tokenizer matches reference byte-for-byte; kernel tests against GGUF reference dequantization for every supported quant type; logits within tolerance of a reference runtime; KV layout bug fixed; ASAN + compute-sanitizer clean |
 | R2 | Model loading | Direct GGUF parsing (no tensor_map/convert step); model registry with hash, license, architecture; Qwen2.5/3 + Llama/Mistral |
-| R3 | Backend + platform HAL (Windows and Linux) | Backend interface; CUDA backend from existing kernels; CPU backend (AVX2 + NEON); capability report; ARM cross-compile + QEMU tests |
+| R3 | Backend + platform HAL (Windows and Linux) | Backend interface; CUDA backend from existing kernels (sm_86 and sm_120); CPU backend (AVX2); capability report; Linux x86-64 build and tests |
 | R4 | Measured optimizations (decode) | Done: GPU attention/KV, bandwidth-efficient GEMV, CPU-computed layers. Remaining: split-K decode attention, CUDA Graphs and kernel fusion, 8-bit KV cache; decode ≥60% of the computed ceiling (GPU + CPU layers); per-platform before/after tok/s and numerical diff |
 | R4b | Prefill & I/O | Batched prefill (tensor-core int8 GEMM on the GPU, batched CPU GEMM, causal batched attention); kernel-bypass memory/IO (unbuffered/direct reads, large pages); prefill tok/s vs llama.cpp on the same machine |
 | R5 | Benchmarks & performance model | Controlled benchmark tool (N repeats, median/p95, records free RAM, GPU clocks and background load); measured table (RTX 3060, Ryzen 5600X); estimate table for other GPUs/ARM boards; published methodology |
-| R6 | Chat & persistent memory | Per-model chat templates; sessions; SQLite + FTS memory with provenance, edit and delete |
-| R7 | API server & router | OpenAI-compatible HTTP, SSE streaming, cancel, queue, multi-model routing; localhost default, token auth |
-| R8 | Stability & release | Multi-hour soak; fuzzing (GGUF parser, API); structured logs/metrics; semantic versioning; GitHub release |
+| R6 | Chat templates | Per-model chat templates (persistent memory moved to v1.1) |
+| R7 | Minimal API server | OpenAI-compatible chat completions, SSE streaming, cancel; localhost default, token auth; one request at a time, others get 503 (queue and multi-model routing moved to v1.1) |
+| R8 | Stability & release | 4-hour soak; fuzzing (GGUF parser, HTTP request parser); structured logs; semantic versioning; GitHub release |
+| R9 | Speculative decoding | Draft models of the same family; batched verify; output token-identical to non-speculative greedy; measured gain on the RTX 3060 and Blackwell |
+| Gate | Blackwell measurement | ADR 0004 item 1: beats llama.cpp's best configuration end to end in every cell, >= 5% geometric mean, p95 not worse |
 
 ## v1.1
 
-GPT-OSS (MoE, MXFP4, sliding-window attention), speculative decoding,
-additional quantization formats, ARM measured results once a board is owned.
+Qwen 4 (MoE, Gated DeltaNet + sparse attention, n-gram embeddings; MTP head
+for speculative decoding), GPT-OSS (MoE, MXFP4, sliding-window attention),
+persistent memory, request queue and multi-model routing, Mistral,
+additional quantization formats, further kernel-bypass features.
 
 ## v2
 
-Council (President / Vice President / Experts) on top of v1 sessions;
+ARM64 backend (NEON kernels, cross-compile, QEMU and device tests, measured
+results on the target board); Council (President / Vice President / Experts) on top of v1 sessions;
 COW/paged KV sharing; AMD GPUs (ROCm or Vulkan); NPU backends after SDK
 review; external AI gateway per ADR 0002; kernel module only for a
 measured bottleneck.
@@ -167,5 +182,7 @@ orchestration.
 - Development: RTX 3060 12 GB, Ryzen 5 5600X, 16 GB RAM (Windows).
   Linux measurements on this machine require a native Linux install
   (dual boot); WSL2 is not representative.
-- Target: Radxa Orion O6 64 GB; fallback Orange Pi 6 Plus or an affordable
+- v1.0 gate measurement: NVIDIA RTX PRO 6000 Blackwell 96 GB on Google
+  Colab (~20 GPU hours; fallback: best >= 24 GB NVIDIA GPU there).
+- Target (v2): Radxa Orion O6 64 GB; fallback Orange Pi 6 Plus or an affordable
   ARM board with 64–128 GB RAM and sufficient memory bandwidth.
