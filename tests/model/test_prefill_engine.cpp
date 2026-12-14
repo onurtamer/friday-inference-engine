@@ -53,7 +53,7 @@ int main(int argc, char** argv) {
     std::vector<int> tokens(n);
     uint32_t x = 12345;
     for (int i = 0; i < n; ++i) { x = x * 1664525u + 1013904223u; tokens[i] = 1000 + (int)(x % 20000u); }
-    const int m = n / 2 + 7;
+    const int m = std::max(1, std::min(n / 2 + 7, n - 1));   // second prefill keeps >= 1 token
     std::vector<float> logits(vocab);
 
     auto finish = [&](Pass& p) {

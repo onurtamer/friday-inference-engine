@@ -3,12 +3,14 @@
 // Both form the same integer dot products; only the order of the fp32 additions
 // differs, so the outputs should agree to about one fp16 rounding step.
 // Usage: test_prefill_gemm
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <random>
+#include <thread>
 #include <vector>
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -57,6 +59,22 @@ static int bench(const std::vector<Layout>& layouts, int T) {
         cudaEvent_t a, b;
         cudaEventCreate(&a); cudaEventCreate(&b);
         friday_prefill::gemmQ8(L.kind, d_w, d_xq, d_xd, T, c.K, c.N, d_y, c.N, nullptr);
+        // One decode GEMV (one token) of the same matrix, for comparison.
+        half* d_xh;
+        CUDA_OK(cudaMalloc(&d_xh, (size_t)c.K * 2));
+        CUDA_OK(cudaMemset(d_xh, 0, (size_t)c.K * 2));
+        friday_hpc::ensureQ8Scratch(c.K, nullptr);
+        friday_hpc::quantizeQ8(d_xh, c.K, nullptr);
+        friday_hpc::gemvQ8(L.kind, d_w, d_y, c.K, c.N, nullptr, nullptr, nullptr, nullptr, nullptr);
+        cudaEvent_t ga, gb;
+        cudaEventCreate(&ga); cudaEventCreate(&gb);
+        cudaEventRecord(ga);
+        for (int i = 0; i < 10; ++i) friday_hpc::gemvQ8(L.kind, d_w, d_y, c.K, c.N, nullptr, nullptr, nullptr, nullptr, nullptr);
+        cudaEventRecord(gb);
+        CUDA_OK(cudaEventSynchronize(gb));
+        float gms = 0;
+        cudaEventElapsedTime(&gms, ga, gb);
+        cudaFree(d_xh);
         const int iters = 10;
         cudaEventRecord(a);
         for (int i = 0; i < iters; ++i) friday_prefill::gemmQ8(L.kind, d_w, d_xq, d_xd, T, c.K, c.N, d_y, c.N, nullptr);
@@ -65,11 +83,85 @@ static int bench(const std::vector<Layout>& layouts, int T) {
         float ms = 0;
         cudaEventElapsedTime(&ms, a, b);
         ms /= iters;
-        std::printf("%-14s %s T=%d K=%d N=%d: %.2f ms  %.1f TOPS\n", c.what, L.name, T, c.K, c.N, ms,
-                    2.0 * T * c.K * c.N / (ms * 1e-3) / 1e12);
+        std::printf("%-14s %s T=%d K=%d N=%d: %.3f ms  %.1f TOPS  (one-token GEMV %.3f ms)\n", c.what, L.name, T,
+                    c.K, c.N, ms, 2.0 * T * c.K * c.N / (ms * 1e-3) / 1e12, gms / 10);
         cudaFree(d_w); cudaFree(d_y); cudaFree(d_xq); cudaFree(d_xd);
     }
     return 0;
+}
+
+// Several host threads, each with its own non-blocking stream, run the same GEMMs
+// at the same time (small-T with split-K and two-pass shapes, in a different
+// order per thread so the per-stream scratch grows at different moments). The
+// kernels are deterministic, so every output must equal the single-stream one
+// bit for bit. Also: T = 0 / N = 0 calls are no-ops.
+static bool multiStream(const std::vector<Layout>& layouts) {
+    struct MS { int li, T, K, N; };
+    const std::vector<MS> cases = {{2, 16, 14336, 256}, {4, 5, 4096, 512}, {2, 300, 512, 130},
+                                   {4, 521, 768, 258}, {2, 29, 5120, 384}};
+    constexpr int kThreads = 4, kRounds = 3;
+    std::mt19937 rng(7);
+    std::normal_distribution<float> nd(0.0f, 1.0f);
+    struct Buf { uint8_t* w; int8_t* xq; float* xd; std::vector<half> ref; };
+    std::vector<Buf> bufs(cases.size());
+    for (size_t c = 0; c < cases.size(); ++c) {
+        const MS& m = cases[c];
+        auto w = randomWeights(layouts[m.li], m.N, m.K, rng);
+        std::vector<half> x((size_t)m.T * m.K);
+        for (auto& v : x) v = __float2half(nd(rng));
+        half *d_x, *d_y;
+        if (cudaMalloc(&bufs[c].w, w.size()) || cudaMalloc(&d_x, x.size() * 2) || cudaMalloc(&bufs[c].xq, x.size()) ||
+            cudaMalloc(&bufs[c].xd, x.size() / 32 * 4) || cudaMalloc(&d_y, (size_t)m.T * m.N * 2))
+            return false;
+        cudaMemcpy(bufs[c].w, w.data(), w.size(), cudaMemcpyHostToDevice);
+        cudaMemcpy(d_x, x.data(), x.size() * 2, cudaMemcpyHostToDevice);
+        friday_hpc::quantizeQ8Rows(d_x, m.T, m.K, bufs[c].xq, bufs[c].xd, nullptr);
+        friday_prefill::gemmQ8(layouts[m.li].kind, bufs[c].w, bufs[c].xq, bufs[c].xd, m.T, m.K, m.N, d_y, m.N, nullptr);
+        bufs[c].ref.resize((size_t)m.T * m.N);
+        cudaMemcpy(bufs[c].ref.data(), d_y, bufs[c].ref.size() * 2, cudaMemcpyDeviceToHost);
+        cudaFree(d_x);
+        cudaFree(d_y);
+    }
+    friday_prefill::gemmQ8(Q8Kind::Q4_K, bufs[0].w, bufs[0].xq, bufs[0].xd, 0, 512, 64, nullptr, 64, nullptr);
+    friday_prefill::gemmQ8(Q8Kind::Q4_K, bufs[0].w, bufs[0].xq, bufs[0].xd, 4, 512, 0, nullptr, 0, nullptr);
+    if (cudaDeviceSynchronize() != cudaSuccess) return false;
+
+    std::atomic<int> mismatches{0}, errors{0};
+    std::vector<std::thread> threads;
+    for (int th = 0; th < kThreads; ++th) {
+        threads.emplace_back([&, th] {
+            cudaStream_t s;
+            if (cudaStreamCreateWithFlags(&s, cudaStreamNonBlocking) != cudaSuccess) { ++errors; return; }
+            std::vector<half*> out(cases.size(), nullptr);
+            for (size_t c = 0; c < cases.size(); ++c)
+                if (cudaMalloc(&out[c], (size_t)cases[c].T * cases[c].N * 2) != cudaSuccess) { ++errors; return; }
+            for (int r = 0; r < kRounds; ++r) {
+                for (size_t i = 0; i < cases.size(); ++i) {
+                    const size_t c = (i + th) % cases.size();
+                    const MS& m = cases[c];
+                    friday_prefill::gemmQ8(layouts[m.li].kind, bufs[c].w, bufs[c].xq, bufs[c].xd, m.T, m.K, m.N, out[c],
+                                           m.N, s);
+                }
+                if (cudaStreamSynchronize(s) != cudaSuccess) { ++errors; return; }
+                for (size_t c = 0; c < cases.size(); ++c) {
+                    std::vector<half> got(bufs[c].ref.size());
+                    cudaMemcpy(got.data(), out[c], got.size() * 2, cudaMemcpyDeviceToHost);
+                    if (std::memcmp(got.data(), bufs[c].ref.data(), got.size() * 2) != 0) ++mismatches;
+                }
+                if (r == 0) friday_prefill::releaseScratch(s);   // later rounds grow it again
+            }
+            friday_prefill::releaseScratch(s);
+            for (half* p : out) cudaFree(p);
+            cudaStreamDestroy(s);
+        });
+    }
+    for (auto& t : threads) t.join();
+    friday_prefill::releaseAllScratch();
+    for (auto& b : bufs) { cudaFree(b.w); cudaFree(b.xq); cudaFree(b.xd); }
+    const bool ok = mismatches == 0 && errors == 0 && cudaGetLastError() == cudaSuccess;
+    std::printf("multi-stream: %d threads x %d rounds x %zu GEMMs, mismatches %d, errors %d %s\n", kThreads, kRounds,
+                cases.size(), mismatches.load(), errors.load(), ok ? "PASS" : "FAIL");
+    return ok;
 }
 
 int main(int argc, char** argv) {
@@ -85,6 +177,11 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::strcmp(argv[1], "--bench") == 0) return bench(layouts, argc > 2 ? std::atoi(argv[2]) : 512);
     struct Shape { int T, K, N; bool epi; };
     const std::vector<Shape> shapes = {{1, 512, 64, false}, {37, 1024, 200, false}, {130, 768, 96, true},
+                                       // small-T GEMM sizes (T <= 32)
+                                       {3, 512, 64, true}, {8, 1024, 200, false}, {13, 768, 96, true},
+                                       {16, 512, 130, false}, {29, 768, 258, true},
+                                       // model-sized K, few rows: split-K of the small-T GEMM
+                                       {5, 4096, 512, true}, {16, 14336, 256, false}, {29, 5120, 384, true},
                                        // two-pass GEMM sizes (T >= 288); N, T not multiples of 4
                                        {300, 512, 130, false}, {521, 768, 258, true}};
     std::mt19937 rng(20261110);
@@ -151,7 +248,11 @@ int main(int argc, char** argv) {
             }
             const double rel = std::sqrt(num / (den > 0 ? den : 1e-300));
             const double max_rel = max_abs / std::sqrt(den / ref.size() + 1e-30);
-            const bool ok = nonfinite == 0 && rel < 1e-3 && max_rel < 1e-2;
+            // Small T runs the multi-token GEMV (up to 3..6 tokens by type): the decode
+            // GEMV's operations per token, so the result must be exact.
+            const char* mt_env = std::getenv("FRIDAY_GEMM_MT_T");
+            const bool mt = T <= (mt_env ? std::atoi(mt_env) : 3);
+            const bool ok = nonfinite == 0 && rel < 1e-3 && max_rel < 1e-2 && (!mt || exact == (int)ref.size());
             std::printf("%-5s T=%-4d K=%-5d N=%-4d %s rel_l2=%.2e max_rel=%.2e exact=%.1f%% %s\n", L.name, T, K, N,
                         S.epi ? "bias+res" : "plain   ", rel, max_rel, 100.0 * exact / ref.size(),
                         ok ? "PASS" : "FAIL");
@@ -161,5 +262,6 @@ int main(int argc, char** argv) {
             cudaFree(d_bias); cudaFree(d_xq); cudaFree(d_xd);
         }
     }
+    CHECK(multiStream(layouts));
     return CHECK_RESULT();
 }

@@ -119,8 +119,16 @@ public:
     bool getEmbedding(int token_id, half* d_embedding, int vocab_size, cudaStream_t stream);
 
     int getHiddenDim() const { return hidden_dim_; }
+    // LM head tensor: output.weight, lm_head.weight, or the embedding table for models
+    // with tied embeddings (no separate output matrix).
+    std::string lmHeadName() const {
+        if (full_tensor_map_.count("output.weight")) return "output.weight";
+        if (full_tensor_map_.count("lm_head.weight")) return "lm_head.weight";
+        if (full_tensor_map_.count("model.embed_tokens.weight")) return "model.embed_tokens.weight";
+        return "token_embd.weight";
+    }
     int getVocabSize() const {
-        auto it = full_tensor_map_.find("output.weight");
+        auto it = full_tensor_map_.find(lmHeadName());
         if (it != full_tensor_map_.end() && it->second.shape.size() == 2) {
             return (int)it->second.shape[1];
         }

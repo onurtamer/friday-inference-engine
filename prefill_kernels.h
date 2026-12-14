@@ -27,9 +27,16 @@ bool gemmQ8Supported(friday_hpc::Q8Kind kind, int K);
 void gemmQ8(friday_hpc::Q8Kind kind, const void* W, const int8_t* xq, const float* xd, int T, int K, int N, half* Y,
             int ldy, cudaStream_t s, const float* bias = nullptr, const half* res = nullptr);
 
-// gemmQ8 keeps a dequantization scratch (up to ~64 MiB plus the activation sums)
-// between calls; prefill frees it at the end with releaseScratch().
-void releaseScratch();
+// gemmQ8 may be called from several streams and devices at once (one host
+// thread per stream at a time). It keeps scratch per (device, stream): the
+// two-pass dequantization buffers (up to ~64 MiB plus the activation sums) and
+// the small-T split-K partial sums (up to 4 MiB).
+// releaseScratch(s): frees the two-pass buffers of stream s on the current
+// device (prefill calls it at the end); nothing may be in flight on s.
+void releaseScratch(cudaStream_t s);
+// releaseAllScratch(): frees every buffer of every stream and device; no gemmQ8
+// work may be in flight anywhere.
+void releaseAllScratch();
 
 }  // namespace friday_prefill
 

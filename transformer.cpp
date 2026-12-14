@@ -345,8 +345,7 @@ Transformer::Transformer(
         }
     }
 
-    std::string head_name = "output.weight";
-    if (!full_tensor_map_.count(head_name)) head_name = "lm_head.weight";
+    const std::string head_name = lmHeadName();
     if (full_tensor_map_.count(head_name)) {
         const auto& info = full_tensor_map_.at(head_name);
         CUDA_CHECK(cudaMalloc((void**)&d_lm_head_, info.size_bytes));
@@ -1091,9 +1090,7 @@ void Transformer::finalHead(half* d_x, half* d_output_logits, cudaStream_t s) {
 
     // LM Head (Output Projeksiyonu)
     if (d_lm_head_) {
-        std::string lm_head_weight_name = "output.weight";
-        if (!full_tensor_map_.count(lm_head_weight_name)) lm_head_weight_name = "lm_head.weight";
-        const TensorInfo& lm_head_info = full_tensor_map_.at(lm_head_weight_name);
+        const TensorInfo& lm_head_info = full_tensor_map_.at(lmHeadName());
 
         FridayKernelDispatcher::dispatchGemvKernel(
             getQuantTypeFromDtype(lm_head_info.dtype),
@@ -1416,7 +1413,7 @@ void Transformer::prefill(const int* tokens, int n, int pos0, half* d_x_last, ha
     CUDA_CHECK(cudaStreamSynchronize(s));
     pfReport(n);
     freePrefillScratch(ps);
-    friday_prefill::releaseScratch();
+    friday_prefill::releaseScratch(s);
 }
 
 // Ana Forward Pass: V27 Ping-Pong Double Buffering mimarisi

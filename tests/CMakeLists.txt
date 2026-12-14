@@ -38,6 +38,8 @@ if(FRIDAY_ENABLE_CUDA)
     # every shape (and Q2_K) through the two-pass GEMM
     add_test(NAME prefill_gemm_twopass COMMAND test_prefill_gemm)
     set_tests_properties(prefill_gemm_twopass PROPERTIES LABELS "gpu" ENVIRONMENT "FRIDAY_GEMM_TWOPASS_T=1")
+    add_test(NAME prefill_gemm_onepass COMMAND test_prefill_gemm)
+    set_tests_properties(prefill_gemm_onepass PROPERTIES LABELS "gpu" ENVIRONMENT "FRIDAY_GEMM_MT_T=0;FRIDAY_GEMM_SMALL_T=0;FRIDAY_GEMM=fused")
     friday_test_target(test_prefill_attention kernels/test_prefill_attention.cu)
     add_test(NAME prefill_attention COMMAND test_prefill_attention)
     set_tests_properties(prefill_attention PROPERTIES LABELS "gpu")
